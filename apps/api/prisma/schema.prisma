@@ -1,0 +1,286 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  active
+  disabled
+}
+
+enum CompetitionStatus {
+  draft
+  published
+  archived
+}
+
+enum MatchStatus {
+  scheduled
+  live
+  finished
+  cancelled
+}
+
+enum MatchEventType {
+  goal
+  own_goal
+  yellow_card
+  red_card
+  substitution
+  penalty_scored
+  penalty_missed
+}
+
+model Organization {
+  id        BigInt   @id @default(autoincrement())
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users        User[]
+  roles        Role[]
+  competitions Competition[]
+  teams        Team[]
+  players      Player[]
+  venues       Venue[]
+  referees     Referee[]
+  matches      Match[]
+}
+
+model User {
+  id             BigInt     @id @default(autoincrement())
+  organizationId BigInt
+  email          String
+  name           String
+  passwordHash   String
+  status         UserStatus @default(active)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userRoles    UserRole[]
+
+  @@unique([organizationId, email])
+  @@index([organizationId, createdAt])
+}
+
+model Role {
+  id             BigInt  @id @default(autoincrement())
+  organizationId BigInt?
+  name           String
+
+  organization    Organization?  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  rolePermissions RolePermission[]
+  userRoles       UserRole[]
+
+  @@unique([organizationId, name])
+}
+
+model Permission {
+  id   BigInt @id @default(autoincrement())
+  code String @unique
+
+  rolePermissions RolePermission[]
+}
+
+model RolePermission {
+  roleId       BigInt
+  permissionId BigInt
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model UserRole {
+  userId BigInt
+  roleId BigInt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+}
+
+model Competition {
+  id             BigInt            @id @default(autoincrement())
+  organizationId BigInt
+  name           String
+  status         CompetitionStatus @default(draft)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  seasons      CompetitionSeason[]
+
+  @@index([organizationId, createdAt])
+}
+
+model CompetitionSeason {
+  id            BigInt   @id @default(autoincrement())
+  competitionId BigInt
+  label         String
+  startDate     DateTime?
+  endDate       DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  competition Competition      @relation(fields: [competitionId], references: [id], onDelete: Cascade)
+  teams       CompetitionTeam[]
+  matches     Match[]
+  standings   Standing[]
+
+  @@unique([competitionId, label])
+}
+
+model Team {
+  id             BigInt   @id @default(autoincrement())
+  organizationId BigInt
+  name           String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  seasons      CompetitionTeam[]
+  homeMatches  Match[]         @relation("homeTeam")
+  awayMatches  Match[]         @relation("awayTeam")
+  matchEvents  MatchEvent[]
+  standings    Standing[]
+
+  @@unique([organizationId, name])
+}
+
+model Player {
+  id             BigInt   @id @default(autoincrement())
+  organizationId BigInt
+  fullName       String
+  dateOfBirth    DateTime?
+  nationality    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+}
+
+model CompetitionTeam {
+  id        BigInt   @id @default(autoincrement())
+  seasonId  BigInt
+  teamId    BigInt
+  createdAt DateTime @default(now())
+
+  season CompetitionSeason @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  team   Team              @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([seasonId, teamId])
+  @@index([teamId])
+}
+
+model Venue {
+  id             BigInt   @id @default(autoincrement())
+  organizationId BigInt
+  name           String
+  city           String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  matches      Match[]
+
+  @@unique([organizationId, name])
+}
+
+model Referee {
+  id             BigInt   @id @default(autoincrement())
+  organizationId BigInt
+  fullName       String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  assignments    MatchReferee[]
+
+  @@index([organizationId, fullName])
+}
+
+model Match {
+  id             BigInt      @id @default(autoincrement())
+  organizationId BigInt
+  seasonId       BigInt
+  round          Int
+  kickoffAt      DateTime
+  venueId        BigInt?
+  homeTeamId     BigInt
+  awayTeamId     BigInt
+  status         MatchStatus @default(scheduled)
+  homeScore      Int         @default(0)
+  awayScore      Int         @default(0)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  season       CompetitionSeason @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  venue        Venue?           @relation(fields: [venueId], references: [id], onDelete: SetNull)
+  homeTeam     Team             @relation("homeTeam", fields: [homeTeamId], references: [id], onDelete: Restrict)
+  awayTeam     Team             @relation("awayTeam", fields: [awayTeamId], references: [id], onDelete: Restrict)
+  events       MatchEvent[]
+  referees     MatchReferee[]
+
+  @@index([seasonId, round])
+  @@index([seasonId, kickoffAt])
+  @@index([organizationId, status])
+}
+
+model MatchReferee {
+  matchId   BigInt
+  refereeId BigInt
+  role      String
+
+  match   Match   @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  referee Referee @relation(fields: [refereeId], references: [id], onDelete: Cascade)
+
+  @@id([matchId, refereeId])
+  @@index([refereeId])
+}
+
+model MatchEvent {
+  id        BigInt         @id @default(autoincrement())
+  matchId   BigInt
+  teamId    BigInt
+  playerId  BigInt?
+  type      MatchEventType
+  minute    Int
+  second    Int
+  payload   Json
+  createdAt DateTime @default(now())
+
+  match  Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  team   Team  @relation(fields: [teamId], references: [id], onDelete: Restrict)
+
+  @@index([matchId, minute, second, id])
+  @@index([matchId, createdAt])
+}
+
+model Standing {
+  seasonId   BigInt
+  teamId     BigInt
+  played     Int     @default(0)
+  wins       Int     @default(0)
+  draws      Int     @default(0)
+  losses     Int     @default(0)
+  goalsFor   Int     @default(0)
+  goalsAgainst Int   @default(0)
+  points     Int     @default(0)
+  updatedAt  DateTime @updatedAt
+
+  season CompetitionSeason @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  team   Team              @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@id([seasonId, teamId])
+  @@index([seasonId, points])
+}
